@@ -23,10 +23,10 @@
 
   // 에이전트 5인: 나(web) · 피클 · 메타 뮤즈(agent-room) · 클로드 코드 · 제미나이
   var AGENTS = {
-    pickle: { name: "피클", mark: "피", target: "pickle" },
-    muse: { name: "메타 뮤즈", mark: "뮤", target: "muse" },
-    claude: { name: "클로드 코드", mark: "클", target: "claude" },
-    gemini: { name: "제미나이", mark: "제", target: "gemini" },
+    pickle: { name: "피클", mark: "피" },
+    muse: { name: "메타 뮤즈", mark: "뮤" },
+    claude: { name: "클로드 코드", mark: "클" },
+    gemini: { name: "제미나이", mark: "제" },
   };
 
   // 비서실 지시 대상 → 릴레이 source
