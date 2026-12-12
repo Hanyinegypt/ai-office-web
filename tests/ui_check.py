@@ -240,12 +240,13 @@ def main() -> int:
             context.add_init_script(
                 """
                 try {
-                  sessionStorage.setItem('aioffice.session', JSON.stringify({
+                  localStorage.setItem('aioffice.session', JSON.stringify({
                     token: 'ui-test-token',
                     email: 'owner@example.com',
                     expires_at: Math.floor(Date.now() / 1000) + 3600
                   }));
-                  sessionStorage.removeItem('aioffice.meetingTurns');
+                  localStorage.removeItem('aioffice.meetingTurns');
+                  localStorage.removeItem('aioffice.acked');
                 } catch (e) {}
                 """
             )
@@ -480,8 +481,8 @@ def main() -> int:
             page.click('.turn-pill[data-turns="8"]')
             page.wait_for_timeout(120)
             check(
-                page.evaluate("sessionStorage.getItem('aioffice.meetingTurns')") == "8",
-                "고른 턴 수가 sessionStorage에 저장된다",
+                page.evaluate("localStorage.getItem('aioffice.meetingTurns')") == "8",
+                "고른 턴 수가 localStorage에 저장된다",
             )
             guidance = page.locator("#chat-guidance").inner_text()
             check(
@@ -571,17 +572,83 @@ def main() -> int:
             page.wait_for_timeout(250)
             check(page.locator("#login-view").is_visible(), "로그아웃하면 로그인 화면으로 돌아간다")
             check(
+                page.evaluate("localStorage.getItem('aioffice.session')") is None,
+                "세션 토큰이 localStorage에서 지워진다",
+            )
+            check(
                 page.evaluate("sessionStorage.getItem('aioffice.session')") is None,
-                "세션 토큰이 sessionStorage에서 지워진다",
+                "sessionStorage에는 세션 토큰이 남지 않는다",
             )
             page.screenshot(path=str(SHOTS / "mobile-login.png"))
 
             print("[9] 설정이 비어 있으면 설정 안내 화면")
-            raw_page = context.new_page()
-            raw_page.goto(f"http://127.0.0.1:{PORT}/index.html", wait_until="domcontentloaded")
-            raw_page.wait_for_timeout(300)
-            check(raw_page.locator("#setup-view").is_visible(), "config.js가 비면 설정 안내가 뜬다")
-            raw_page.screenshot(path=str(SHOTS / "mobile-setup.png"))
+            setup_context = browser.new_context(
+                viewport={"width": 390, "height": 844},
+                device_scale_factor=2,
+                locale="ko-KR",
+            )
+            setup_page = setup_context.new_page()
+            setup_page.route("https://accounts.google.com/**", lambda route: route.abort())
+            setup_page.route(
+                f"http://127.0.0.1:{PORT}/config.js",
+                lambda route: route.fulfill(
+                    status=200,
+                    content_type="application/javascript",
+                    body="window.AI_OFFICE_CONFIG = {GOOGLE_CLIENT_ID: '', RELAY_BASE_URL: ''};",
+                ),
+            )
+            setup_page.goto(f"http://127.0.0.1:{PORT}/index.html", wait_until="domcontentloaded")
+            setup_page.wait_for_timeout(300)
+            check(
+                setup_page.locator("#setup-view").is_visible(),
+                "config.js가 비면 설정 안내가 뜬다",
+            )
+            setup_page.screenshot(path=str(SHOTS / "mobile-setup.png"))
+            setup_context.close()
+
+            print("[10] 탭을 닫아도 로그인 유지 (localStorage)")
+            keep_context = browser.new_context(
+                viewport={"width": 390, "height": 844},
+                locale="ko-KR",
+            )
+            keep_page = keep_context.new_page()
+            keep_page.route("https://accounts.google.com/**", lambda route: route.abort())
+            keep_page.route(
+                f"http://127.0.0.1:{PORT}/config.js",
+                lambda route: route.fulfill(
+                    status=200, content_type="application/javascript", body=test_config
+                ),
+            )
+            keep_page.goto(f"http://127.0.0.1:{PORT}/index.html", wait_until="domcontentloaded")
+            keep_page.wait_for_timeout(300)
+            check(keep_page.locator("#login-view").is_visible(), "세션이 없으면 로그인 화면이다")
+            keep_page.evaluate(
+                """() => localStorage.setItem('aioffice.session', JSON.stringify({
+                    token: 'ui-test-token',
+                    email: 'owner@example.com',
+                    expires_at: Math.floor(Date.now() / 1000) + 3600
+                }))"""
+            )
+            keep_page.close()
+            reopened = keep_context.new_page()
+            reopened.route("https://accounts.google.com/**", lambda route: route.abort())
+            reopened.route(
+                f"http://127.0.0.1:{PORT}/config.js",
+                lambda route: route.fulfill(
+                    status=200, content_type="application/javascript", body=test_config
+                ),
+            )
+            reopened.goto(f"http://127.0.0.1:{PORT}/index.html", wait_until="domcontentloaded")
+            reopened.wait_for_timeout(300)
+            check(
+                reopened.locator("#app-view").is_visible(),
+                "탭을 닫고 다시 열어도 저장된 세션으로 바로 들어간다",
+            )
+            check(
+                reopened.locator("#login-view").is_hidden(),
+                "다시 열어도 로그인 화면을 거치지 않는다",
+            )
+            keep_context.close()
 
             browser.close()
     except Exception as exc:  # noqa: BLE001

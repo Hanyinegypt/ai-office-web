@@ -1,5 +1,5 @@
 /* AI 비서실 웹 클라이언트
- * - Google Identity Services 로그인 → 릴레이 세션 토큰(sessionStorage에만 보관)
+ * - Google Identity Services 로그인 → 릴레이 세션 토큰(localStorage에 보관, 탭·브라우저를 닫아도 유지)
  * - 비서실 지시: 피클·메타 뮤즈·클로드 코드·제미나이 중 하나에게 1회 질문, 25초 폴링,
  *   화면에 띄우면 즉시 ack
  * - 에이전트 채팅방: 28초 피드 동기화, 5인 말풍선, 정리·되돌리기(화면에서만)
@@ -14,6 +14,58 @@
   var SESSION_KEY = "aioffice.session";
   var TURNS_KEY = "aioffice.meetingTurns";
   var ACKED_KEY = "aioffice.acked";
+
+  // 세션·상태는 localStorage에 둔다. 탭이나 브라우저를 닫았다 열어도 로그인이 유지된다.
+  function storeGet(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function storeSet(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch (error) {
+      /* 저장 공간이 막혀도 현재 탭에서는 계속 동작한다. */
+    }
+  }
+
+  function storeRemove(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (error) {
+      /* noop */
+    }
+    try {
+      // 이전 버전이 sessionStorage에 남긴 값도 함께 지운다.
+      sessionStorage.removeItem(key);
+    } catch (error) {
+      /* noop */
+    }
+  }
+
+  // 예전 버전(sessionStorage)에 남은 세션·설정을 한 번만 옮겨 와서 다시 로그인하지 않게 한다.
+  function migrateLegacyStorage() {
+    [SESSION_KEY, TURNS_KEY, ACKED_KEY].forEach(function (key) {
+      var legacy = null;
+      try {
+        legacy = sessionStorage.getItem(key);
+      } catch (error) {
+        return;
+      }
+      if (legacy === null) return;
+      if (storeGet(key) === null) storeSet(key, legacy);
+      try {
+        sessionStorage.removeItem(key);
+      } catch (error) {
+        /* noop */
+      }
+    });
+  }
+
+  migrateLegacyStorage();
 
   var OFFICE_POLL_MS = 25000;
   var CHAT_POLL_MS = 28000;
@@ -88,12 +140,12 @@
 
   function readSession() {
     try {
-      var raw = sessionStorage.getItem(SESSION_KEY);
+      var raw = storeGet(SESSION_KEY);
       if (!raw) return null;
       var parsed = JSON.parse(raw);
       if (!parsed || !parsed.token) return null;
       if (parsed.expires_at && parsed.expires_at * 1000 < Date.now()) {
-        sessionStorage.removeItem(SESSION_KEY);
+        storeRemove(SESSION_KEY);
         return null;
       }
       return parsed;
@@ -103,29 +155,21 @@
   }
 
   function saveSession(data) {
-    try {
-      sessionStorage.setItem(
-        SESSION_KEY,
-        JSON.stringify({ token: data.token, email: data.email, expires_at: data.expires_at })
-      );
-    } catch (error) {
-      /* 저장 공간이 막혀도 현재 탭에서는 계속 동작한다. */
-    }
+    storeSet(
+      SESSION_KEY,
+      JSON.stringify({ token: data.token, email: data.email, expires_at: data.expires_at })
+    );
   }
 
   function clearSession() {
     state.token = "";
     state.email = "";
-    try {
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch (error) {
-      /* noop */
-    }
+    storeRemove(SESSION_KEY);
   }
 
   function loadAcked() {
     try {
-      var parsed = JSON.parse(sessionStorage.getItem(ACKED_KEY) || "[]");
+      var parsed = JSON.parse(storeGet(ACKED_KEY) || "[]");
       return new Set(Array.isArray(parsed) ? parsed.slice(-200) : []);
     } catch (error) {
       return new Set();
@@ -134,7 +178,7 @@
 
   function persistAcked() {
     try {
-      sessionStorage.setItem(ACKED_KEY, JSON.stringify(Array.from(state.acked).slice(-200)));
+      storeSet(ACKED_KEY, JSON.stringify(Array.from(state.acked).slice(-200)));
     } catch (error) {
       /* noop */
     }
@@ -675,7 +719,7 @@
   function setTurns(turns) {
     state.meetingTurns = turns;
     try {
-      sessionStorage.setItem(TURNS_KEY, String(turns));
+      storeSet(TURNS_KEY, String(turns));
     } catch (error) {
       /* noop */
     }
@@ -897,7 +941,7 @@
 
   function restorePreferences() {
     try {
-      var turns = Number(sessionStorage.getItem(TURNS_KEY));
+      var turns = Number(storeGet(TURNS_KEY));
       if ([4, 6, 8].indexOf(turns) !== -1) state.meetingTurns = turns;
     } catch (error) {
       /* noop */
