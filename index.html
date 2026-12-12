@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#F6F5F0" />
-    <title>AI 비서실 · 피클 + 메타 뮤즈</title>
+    <title>AI 비서실 · 피클 + 메타 뮤즈 + 클로드 코드 + 제미나이</title>
     <link rel="stylesheet" href="styles.css" />
     <script src="config.js"></script>
   </head>
@@ -34,7 +34,7 @@
         <div class="brand-mark" aria-hidden="true">🤖</div>
         <p class="eyebrow">AI OFFICE · NO.02</p>
         <h1>AI 비서실</h1>
-        <p class="lead">피클 AI와 메타 뮤즈가 한 방에서 일합니다.<br />4·6·8턴 자동 회의도 여기서.</p>
+        <p class="lead">피클 AI, 메타 뮤즈, 클로드 코드, 제미나이가 한 방에서 일합니다.<br />4·6·8턴 자동 회의도 여기서.</p>
         <div id="google-button" class="google-slot"></div>
         <p id="login-note" class="note">허용된 Google 계정으로만 들어올 수 있어요.</p>
       </div>
@@ -46,7 +46,7 @@
         <div class="brand-mini">
           <span class="brand-dot" aria-hidden="true"></span>
           <span>AI 비서실</span>
-          <span class="brand-sub">피클 + 메타 뮤즈</span>
+          <span class="brand-sub">피클 · 뮤즈 · 클로드 · 제미나이</span>
         </div>
         <div class="who">
           <span id="user-email" class="who-email"></span>
@@ -98,6 +98,14 @@
             <span class="mini-avatar muse" aria-hidden="true">뮤</span>
             <span>메타 뮤즈</span>
           </button>
+          <button class="target-pill" type="button" data-target="claude" aria-pressed="false">
+            <span class="mini-avatar claude" aria-hidden="true">클</span>
+            <span>클로드 코드</span>
+          </button>
+          <button class="target-pill" type="button" data-target="gemini" aria-pressed="false">
+            <span class="mini-avatar gemini" aria-hidden="true">제</span>
+            <span>제미나이</span>
+          </button>
         </div>
 
         <div id="office-list" class="office-list" aria-live="polite">
@@ -127,7 +135,7 @@
         </div>
 
         <div id="chat-feed" class="chat-feed" aria-live="polite">
-          <p class="empty">첫 대화를 시작해 보세요.<br />왼쪽은 피클·메타 뮤즈, 오른쪽은 나예요.</p>
+          <p class="empty">첫 대화를 시작해 보세요.<br />왼쪽은 피클·뮤즈·클로드·제미나이, 오른쪽은 나예요.</p>
         </div>
 
         <form id="chat-form" class="composer" autocomplete="off">

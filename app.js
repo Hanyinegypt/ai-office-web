@@ -1,7 +1,8 @@
 /* AI 비서실 웹 클라이언트
  * - Google Identity Services 로그인 → 릴레이 세션 토큰(sessionStorage에만 보관)
- * - 비서실 지시: 1회 질문, 25초 폴링, 화면에 띄우면 즉시 ack
- * - 에이전트 채팅방: 28초 피드 동기화, 3인 말풍선, 정리·되돌리기(화면에서만)
+ * - 비서실 지시: 피클·메타 뮤즈·클로드 코드·제미나이 중 하나에게 1회 질문, 25초 폴링,
+ *   화면에 띄우면 즉시 ack
+ * - 에이전트 채팅방: 28초 피드 동기화, 5인 말풍선, 정리·되돌리기(화면에서만)
  */
 (function () {
   "use strict";
@@ -19,6 +20,22 @@
   var MAX_CHAT_ITEMS = 100;
 
   var HEADER_RE = /^\[자동 회의\s+(\d+)\/(\d+)\]\s*주제:\s*/;
+
+  // 에이전트 5인: 나(web) · 피클 · 메타 뮤즈(agent-room) · 클로드 코드 · 제미나이
+  var AGENTS = {
+    pickle: { name: "피클", mark: "피", target: "pickle" },
+    muse: { name: "메타 뮤즈", mark: "뮤", target: "muse" },
+    claude: { name: "클로드 코드", mark: "클", target: "claude" },
+    gemini: { name: "제미나이", mark: "제", target: "gemini" },
+  };
+
+  // 비서실 지시 대상 → 릴레이 source
+  var TARGET_SOURCES = {
+    pickle: "pickle",
+    muse: "web",
+    claude: "claude",
+    gemini: "gemini",
+  };
 
   var state = {
     token: "",
@@ -323,16 +340,20 @@
   }
 
   function agentKey(source) {
-    return source === "pickle" ? "pickle" : "muse";
+    return AGENTS[source] ? source : "muse";
   }
 
   function agentName(source) {
-    return source === "pickle" ? "피클" : "메타 뮤즈";
+    return AGENTS[agentKey(source)].name;
+  }
+
+  function agentMark(source) {
+    return AGENTS[agentKey(source)].mark;
   }
 
   function miniAvatar(source) {
     var key = agentKey(source);
-    return el("span", "mini-avatar " + key, key === "pickle" ? "피" : "뮤");
+    return el("span", "mini-avatar " + key, agentMark(key));
   }
 
   function renderOffice() {
@@ -419,7 +440,7 @@
       method: "POST",
       body: {
         message: text,
-        source: state.officeTarget === "pickle" ? "pickle" : "web",
+        source: TARGET_SOURCES[state.officeTarget] || "pickle",
         meeting_turns: 1,
       },
     })
@@ -481,7 +502,7 @@
 
   function messageNode(role, name, time, text, label) {
     var row = el("div", "msg " + role);
-    var avatar = el("div", "avatar " + role, role === "me" ? "나" : role === "pickle" ? "피" : "뮤");
+    var avatar = el("div", "avatar " + role, role === "me" ? "나" : agentMark(role));
     var stack = el("div", "msg-stack");
     var meta = el("div", "msg-meta");
     meta.appendChild(el("span", "msg-name", name));
@@ -512,7 +533,7 @@
 
     if (!state.feed.length) {
       var empty = el("p", "empty");
-      empty.innerHTML = "첫 대화를 시작해 보세요.<br />왼쪽은 피클·메타 뮤즈, 오른쪽은 나예요.";
+      empty.innerHTML = "첫 대화를 시작해 보세요.<br />왼쪽은 피클·뮤즈·클로드·제미나이, 오른쪽은 나예요.";
       feed.appendChild(empty);
       return;
     }
@@ -554,7 +575,10 @@
         );
       } else {
         feed.appendChild(
-          waitingNode(meeting ? "다음 답변을 기다려요" : "답변을 기다려요", relay ? "muse" : "me")
+          waitingNode(
+            meeting ? "다음 답변을 기다려요" : "답변을 기다려요",
+            relay ? "muse" : agentKey(item.source)
+          )
         );
       }
     });
@@ -681,7 +705,7 @@
   }
 
   function setOfficeTarget(target) {
-    state.officeTarget = target === "muse" ? "muse" : "pickle";
+    state.officeTarget = TARGET_SOURCES[target] ? target : "pickle";
     $$(".target-pill").forEach(function (pill) {
       var active = pill.getAttribute("data-target") === state.officeTarget;
       pill.classList.toggle("is-active", active);
@@ -689,10 +713,8 @@
     });
     var input = $("#office-input");
     if (input) {
-      input.placeholder =
-        state.officeTarget === "pickle"
-          ? "피클에게 한 가지만 물어보세요"
-          : "메타 뮤즈에게 한 가지만 물어보세요";
+      input.placeholder = agentName(TARGET_SOURCES[state.officeTarget]) + "에게 한 가지만 물어보세요";
+      input.setAttribute("aria-label", input.placeholder);
     }
   }
 

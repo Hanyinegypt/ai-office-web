@@ -2,7 +2,8 @@
 """AI 비서실 웹 UI 검증 (Playwright, 로컬 전용).
 
 - 정적 파일을 로컬 HTTP로 서빙하고 /api/* 는 가짜 릴레이로 응답합니다.
-- 390×844 모바일에서 가로 넘침이 없는지, 3인 말풍선 색·중계 배지·정리/되돌리기·
+- 390×844 모바일에서 가로 넘침이 없는지, 5인(나·피클·메타 뮤즈·클로드 코드·제미나이)
+  말풍선 색·아바타·이름표, 비서실 지시 대상 4인 선택, 중계 배지·정리/되돌리기·
   회의 토글/턴 알약·ack 호출까지 확인하고 스크린샷을 남깁니다.
 
 실행:
@@ -98,6 +99,22 @@ def seed() -> None:
                 topic="이번 주 체험단 자동화 점검",
                 turn_index=2,
                 max_turns=4,
+            ),
+            item(
+                "claude1",
+                "클로드 코드에게: README 초안 봐줘",
+                source="claude",
+                created_at="2026-12-13T05:06:00.000Z",
+                reply="세 문단만 고치면 바로 올릴 수 있어요.",
+                replied_at="2026-12-13T05:07:00.000Z",
+            ),
+            item(
+                "gemini1",
+                "제미나이에게: 이번 주 일정 요약해줘",
+                source="gemini",
+                created_at="2026-12-13T05:08:00.000Z",
+                reply="화·목에 마감이 몰려 있어요.",
+                replied_at="2026-12-13T05:09:00.000Z",
             ),
         ]
     )
@@ -284,7 +301,68 @@ def main() -> int:
             check(any(target["id"] in ids for ids in ACKS), "화면에 뜨면 즉시 ack를 보낸다")
             page.screenshot(path=str(SHOTS / "mobile-office-answered.png"))
 
-            print("[3] 에이전트 채팅방: 3인 구분 · 중계 배지 · 회의 배지")
+            print("[2b] 비서실 지시 대상 4인: 피클 · 메타 뮤즈 · 클로드 코드 · 제미나이")
+            check(page.locator(".target-pill").count() == 4, "대상 선택에 4인이 모두 보인다")
+            targets = page.evaluate(
+                "() => Array.from(document.querySelectorAll('.target-pill')).map((n) => n.dataset.target)"
+            )
+            check(
+                targets == ["pickle", "muse", "claude", "gemini"],
+                f"대상 순서는 피클·메타 뮤즈·클로드 코드·제미나이 ({targets})",
+            )
+            pill_text = page.locator(".target-row").inner_text()
+            for label in ("피클", "메타 뮤즈", "클로드 코드", "제미나이"):
+                check(label in pill_text, f"대상 목록에 '{label}'이 보인다")
+
+            page.click('.target-pill[data-target="claude"]')
+            page.wait_for_timeout(150)
+            check(
+                page.get_attribute('.target-pill[data-target="claude"]', "aria-pressed") == "true",
+                "클로드 코드를 누르면 선택된다",
+            )
+            check(
+                "클로드 코드에게" in page.get_attribute("#office-input", "placeholder"),
+                "placeholder가 클로드 코드로 바뀐다",
+            )
+            page.fill("#office-input", "README 초안 한번 봐줘")
+            page.click("#office-send")
+            page.wait_for_timeout(500)
+            sent_claude = [r for r in REQUESTS if r["path"] == "/api/muse-chat/send"][-1]
+            check(sent_claude["body"]["source"] == "claude", "클로드 대상이면 source=claude로 보낸다")
+            check(
+                sent_claude["body"]["meeting_turns"] == 1,
+                "클로드 지시도 meeting_turns=1(1회 질문)",
+            )
+
+            page.click('.target-pill[data-target="gemini"]')
+            page.wait_for_timeout(150)
+            check(
+                "제미나이에게" in page.get_attribute("#office-input", "placeholder"),
+                "placeholder가 제미나이로 바뀐다",
+            )
+            page.fill("#office-input", "이번 주 일정만 요약해줘")
+            page.click("#office-send")
+            page.wait_for_timeout(500)
+            sent_gemini = [r for r in REQUESTS if r["path"] == "/api/muse-chat/send"][-1]
+            check(sent_gemini["body"]["source"] == "gemini", "제미나이 대상이면 source=gemini로 보낸다")
+
+            page.click('.target-pill[data-target="muse"]')
+            page.wait_for_timeout(150)
+            page.fill("#office-input", "메타 뮤즈에게 한 가지")
+            page.click("#office-send")
+            page.wait_for_timeout(500)
+            sent_muse = [r for r in REQUESTS if r["path"] == "/api/muse-chat/send"][-1]
+            check(sent_muse["body"]["source"] == "web", "메타 뮤즈 대상은 기존처럼 source=web")
+
+            claude_card = page.locator(".who-chip", has_text="클로드 코드")
+            check(claude_card.count() >= 1, "비서실 지시 카드에 클로드 코드 이름표가 보인다")
+            check(
+                page.locator(".office-answer", has_text="세 문단만 고치면").count() >= 1,
+                "클로드 코드 답변이 카드에 표시된다",
+            )
+            page.screenshot(path=str(SHOTS / "mobile-office-targets.png"))
+
+            print("[3] 에이전트 채팅방: 5인 구분 · 중계 배지 · 회의 배지")
             page.click('[data-tab="chat"]')
             page.wait_for_timeout(600)
             feed_text = page.locator("#chat-feed").inner_text()
@@ -299,12 +377,45 @@ def main() -> int:
                 """() => ({
                     me: getComputedStyle(document.querySelector('.msg.me .bubble')).backgroundColor,
                     muse: getComputedStyle(document.querySelector('.msg.muse .bubble')).backgroundColor,
+                    claude: getComputedStyle(document.querySelector('.msg.claude .bubble')).backgroundColor,
+                    gemini: getComputedStyle(document.querySelector('.msg.gemini .bubble')).backgroundColor,
                 })"""
             )
             check(colors["me"] == "rgb(254, 229, 0)", f"나 말풍선은 #FEE500 ({colors['me']})")
             check(
                 colors["muse"] == "rgb(234, 226, 250)",
-                f"메타 뮤즈 말풍선은 연보라 ({colors['muse']})",
+                f"메타 뮤즈 말풍선은 연보라 #EAE2FA ({colors['muse']})",
+            )
+            check(
+                colors["claude"] == "rgb(252, 236, 216)",
+                f"클로드 코드 말풍선은 따뜻한 살구 #FCECD8 ({colors['claude']})",
+            )
+            check(
+                colors["gemini"] == "rgb(220, 235, 255)",
+                f"제미나이 말풍선은 하늘 #DCEBFF ({colors['gemini']})",
+            )
+            names = page.locator("#chat-feed .msg-name").all_inner_texts()
+            for label in ("메타 뮤즈", "클로드 코드", "제미나이"):
+                check(label in names, f"이름표에 '{label}'이 있다")
+            marks = page.evaluate(
+                """() => ({
+                    me: document.querySelector('.msg.me .avatar').textContent,
+                    muse: document.querySelector('.msg.muse .avatar').textContent,
+                    claude: document.querySelector('.msg.claude .avatar').textContent,
+                    gemini: document.querySelector('.msg.gemini .avatar').textContent,
+                })"""
+            )
+            check(
+                marks == {"me": "나", "muse": "뮤", "claude": "클", "gemini": "제"},
+                f"아바타 글자로 발신자가 구분된다 ({marks})",
+            )
+            check(
+                page.evaluate("document.querySelector('.msg.gemini .bubble').closest('.msg').classList.contains('gemini')"),
+                "제미나이 말풍선은 왼쪽 정렬 클래스로 렌더링된다",
+            )
+            check(
+                page.evaluate("getComputedStyle(document.querySelector('.msg.claude')).flexDirection") == "row",
+                "AI 말풍선은 아바타가 왼쪽(나와 반대)에 온다",
             )
             check(
                 page.evaluate("document.querySelectorAll('.relay').length") >= 1,
@@ -313,9 +424,10 @@ def main() -> int:
             page.screenshot(path=str(SHOTS / "mobile-chat.png"))
 
             print("[4] 피클 답변 도착 → 민트 말풍선 + 다음 중계 배지")
-            ITEMS[-1]["status"] = "done"
-            ITEMS[-1]["reply"] = "실행 관점: 25초 폴링, 실패 시 3회 재시도면 충분합니다."
-            ITEMS[-1]["replied_at"] = "2026-12-13T05:04:00.000Z"
+            pickle_turn = next(i for i in ITEMS if i["id"] == "m1t2")
+            pickle_turn["status"] = "done"
+            pickle_turn["reply"] = "실행 관점: 25초 폴링, 실패 시 3회 재시도면 충분합니다."
+            pickle_turn["replied_at"] = "2026-12-13T05:04:00.000Z"
             ITEMS.append(
                 item(
                     "m1t3",
@@ -336,6 +448,14 @@ def main() -> int:
                 "getComputedStyle(document.querySelector('.msg.pickle .bubble')).backgroundColor"
             )
             check(pickle_color == "rgb(215, 243, 229)", f"피클 말풍선은 민트 ({pickle_color})")
+            check(
+                "피클" in page.locator("#chat-feed .msg-name").all_inner_texts(),
+                "이름표에 '피클'이 있다",
+            )
+            check(
+                page.evaluate("document.querySelector('.msg.pickle .avatar').textContent") == "피",
+                "피클 아바타 글자는 '피'",
+            )
             check(
                 "🤝 회의 3/4 · 메타 뮤즈에게 전달 중" in page.locator("#chat-feed").inner_text(),
                 "다음 중계 배지가 3/4로 갱신된다",
@@ -411,12 +531,39 @@ def main() -> int:
             bad360 = overflow_report(page)
             check(not bad360, f"360px에서 넘친 요소가 없다 ({len(bad360)})")
             page.screenshot(path=str(SHOTS / "mobile-360-chat.png"))
+
+            page.click('[data-tab="office"]')
+            page.wait_for_timeout(400)
+            bad_office_360 = overflow_report(page)
+            check(
+                not bad_office_360,
+                f"360px 비서실 지시에서 대상 4인이 넘치지 않는다 ({len(bad_office_360)})",
+            )
+            check(
+                page.evaluate(
+                    "getComputedStyle(document.querySelector('.target-row')).gridTemplateColumns.split(' ').length"
+                )
+                == 2,
+                "360px에서는 대상 4인을 2×2로 놓는다",
+            )
+            page.screenshot(path=str(SHOTS / "mobile-360-office.png"))
+
             page.set_viewport_size({"width": 1280, "height": 900})
             page.wait_for_timeout(300)
             check(
                 page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
                 "1280px에서 가로 스크롤이 없다",
             )
+            check(
+                page.evaluate(
+                    "getComputedStyle(document.querySelector('.target-row')).gridTemplateColumns.split(' ').length"
+                )
+                == 4,
+                "1280px에서는 대상 4인을 한 줄로 편다",
+            )
+            page.screenshot(path=str(SHOTS / "desktop-office.png"))
+            page.click('[data-tab="chat"]')
+            page.wait_for_timeout(400)
             page.screenshot(path=str(SHOTS / "desktop-chat.png"))
 
             print("[8] 로그아웃 → 로그인 화면")

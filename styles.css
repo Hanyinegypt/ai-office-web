@@ -1,6 +1,6 @@
 /* ==========================================================================
-   AI 비서실 — 피클 + 메타 뮤즈
-   모바일 우선(390px) · 카카오톡 노랑 / 민트 / 연보라 3인 구분
+   AI 비서실 — 피클 + 메타 뮤즈 + 클로드 코드 + 제미나이
+   모바일 우선(390px) · 카카오톡 노랑 / 민트 / 연보라 / 살구 / 하늘 5인 구분
    ========================================================================== */
 
 :root {
@@ -18,6 +18,12 @@
   --lavender: #eae2fa;
   --lavender-line: #dccdf5;
   --lavender-ink: #3c2270;
+  --apricot: #fcecd8;
+  --apricot-line: #f3d9b8;
+  --apricot-ink: #5a3a14;
+  --sky: #dcebff;
+  --sky-line: #c3dcff;
+  --sky-ink: #1c3b62;
   --shadow-sm: 0 1px 2px rgba(27, 26, 23, 0.05);
   --shadow: 0 1px 2px rgba(27, 26, 23, 0.05), 0 10px 30px rgba(27, 26, 23, 0.07);
   --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR",
@@ -354,25 +360,31 @@ button {
 
 /* ---------- 비서실 지시 --------------------------------------------------- */
 .target-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   padding-bottom: 12px;
 }
 
 .target-pill {
   display: flex;
-  flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 8px 8px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: #4c4a43;
+  white-space: nowrap;
+}
+
+.target-pill > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .target-pill.is-active {
@@ -400,6 +412,16 @@ button {
 .mini-avatar.muse {
   background: var(--lavender);
   color: var(--lavender-ink);
+}
+
+.mini-avatar.claude {
+  background: var(--apricot);
+  color: var(--apricot-ink);
+}
+
+.mini-avatar.gemini {
+  background: var(--sky);
+  color: var(--sky-ink);
 }
 
 .target-pill.is-active .mini-avatar {
@@ -648,6 +670,18 @@ button {
   box-shadow: inset 0 0 0 1px var(--lavender-line);
 }
 
+.avatar.claude {
+  background: var(--apricot);
+  color: var(--apricot-ink);
+  box-shadow: inset 0 0 0 1px var(--apricot-line);
+}
+
+.avatar.gemini {
+  background: var(--sky);
+  color: var(--sky-ink);
+  box-shadow: inset 0 0 0 1px var(--sky-line);
+}
+
 .msg-stack {
   display: flex;
   flex-direction: column;
@@ -726,6 +760,20 @@ button {
   border-color: var(--lavender-line);
   border-bottom-left-radius: 5px;
   color: var(--lavender-ink);
+}
+
+.msg.claude .bubble {
+  background: var(--apricot);
+  border-color: var(--apricot-line);
+  border-bottom-left-radius: 5px;
+  color: var(--apricot-ink);
+}
+
+.msg.gemini .bubble {
+  background: var(--sky);
+  border-color: var(--sky-line);
+  border-bottom-left-radius: 5px;
+  color: var(--sky-ink);
 }
 
 .relay {
@@ -958,6 +1006,10 @@ button {
   .turn-pills {
     align-self: center;
     margin-left: auto;
+  }
+
+  .target-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
