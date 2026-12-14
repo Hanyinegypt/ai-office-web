@@ -13,6 +13,7 @@
 
   var SESSION_KEY = "aioffice.session";
   var TURNS_KEY = "aioffice.meetingTurns";
+  var PARTICIPANTS_KEY = "aioffice.meetingParticipants";
   var ACKED_KEY = "aioffice.acked";
 
   // 세션·상태는 localStorage에 둔다. 탭이나 브라우저를 닫았다 열어도 로그인이 유지된다.
@@ -48,7 +49,7 @@
 
   // 예전 버전(sessionStorage)에 남은 세션·설정을 한 번만 옮겨 와서 다시 로그인하지 않게 한다.
   function migrateLegacyStorage() {
-    [SESSION_KEY, TURNS_KEY, ACKED_KEY].forEach(function (key) {
+    [SESSION_KEY, TURNS_KEY, PARTICIPANTS_KEY, ACKED_KEY].forEach(function (key) {
       var legacy = null;
       try {
         legacy = sessionStorage.getItem(key);
@@ -89,6 +90,17 @@
     gemini: "gemini",
   };
 
+  // 자동 회의 참가자 구성(서버 /api/muse-chat/send의 participants 배열)
+  var PARTICIPANT_SETS = {
+    three: ["agent-room", "claude", "gemini"],
+    two: ["agent-room", "gemini"],
+  };
+
+  var PARTICIPANT_LABELS = {
+    three: "메타 뮤즈 → 클로드 코드 → 제미나이",
+    two: "메타 뮤즈 ↔ 제미나이",
+  };
+
   var state = {
     token: "",
     email: "",
@@ -96,6 +108,7 @@
     officeTarget: "pickle",
     meetingMode: false,
     meetingTurns: 4,
+    meetingParticipants: "three",
     feed: [],
     officeItems: [],
     hiddenIds: new Set(),
@@ -618,9 +631,14 @@
           )
         );
       } else {
+        var waitingText = meeting ? "다음 답변을 기다려요" : "답변을 기다려요";
+        // 3자 회의의 클로드 턴은 PC 클로드 코드가 답해야 넘어간다.
+        if (meeting && item.source === "claude") {
+          waitingText = "PC 클로드 코드 답변을 기다려요";
+        }
         feed.appendChild(
           waitingNode(
-            meeting ? "다음 답변을 기다려요" : "답변을 기다려요",
+            waitingText,
             relay ? "muse" : agentKey(item.source)
           )
         );
@@ -645,6 +663,9 @@
     var body = state.meetingMode
       ? { message: text, meeting_turns: state.meetingTurns }
       : { message: text, source: "web", meeting_turns: 1 };
+    if (state.meetingMode) {
+      body.participants = PARTICIPANT_SETS[state.meetingParticipants] || PARTICIPANT_SETS.three;
+    }
     api("/api/muse-chat/send", { method: "POST", body: body })
       .then(function () {
         input.value = "";
@@ -713,6 +734,7 @@
     $("#mode-meeting").classList.toggle("is-active", !!on);
     $("#mode-meeting").setAttribute("aria-pressed", String(!!on));
     $("#turn-pills").classList.toggle("hidden", !on);
+    $("#participant-pills").classList.toggle("hidden", !on);
     updateComposerCopy();
   }
 
@@ -736,16 +758,36 @@
     var guidance = $("#chat-guidance");
     if (!input || !guidance) return;
     if (state.meetingMode) {
-      input.placeholder = state.meetingTurns + "턴 회의 주제를 적어 주세요";
+      var three = state.meetingParticipants === "three";
+      input.placeholder =
+        state.meetingTurns +
+        "턴 " +
+        (three ? "3자 회의" : "회의") +
+        " 주제를 적어 주세요";
       guidance.textContent =
         state.meetingTurns +
-        "턴 회의 · 메타 뮤즈부터 번갈아 " +
-        state.meetingTurns +
-        "번 답해요";
+        "턴 회의 · " +
+        (PARTICIPANT_LABELS[state.meetingParticipants] || PARTICIPANT_LABELS.three) +
+        " 순서로 답해요";
     } else {
       input.placeholder = "메타 뮤즈에게 한 가지만 물어보세요";
       guidance.textContent = "한 번 묻고 한 번 답해요 · 답은 메타 뮤즈가 드려요";
     }
+  }
+
+  function setParticipants(choice) {
+    state.meetingParticipants = PARTICIPANT_SETS[choice] ? choice : "three";
+    try {
+      storeSet(PARTICIPANTS_KEY, state.meetingParticipants);
+    } catch (error) {
+      /* noop */
+    }
+    $$(".participant-pill").forEach(function (pill) {
+      var active = pill.getAttribute("data-participants") === state.meetingParticipants;
+      pill.classList.toggle("is-active", active);
+      pill.setAttribute("aria-pressed", String(active));
+    });
+    updateComposerCopy();
   }
 
   function setOfficeTarget(target) {
@@ -898,6 +940,12 @@
       });
     });
 
+    $$(".participant-pill").forEach(function (pill) {
+      pill.addEventListener("click", function () {
+        setParticipants(pill.getAttribute("data-participants"));
+      });
+    });
+
     $("#mode-single").addEventListener("click", function () {
       setMeetingMode(false);
     });
@@ -943,10 +991,13 @@
     try {
       var turns = Number(storeGet(TURNS_KEY));
       if ([4, 6, 8].indexOf(turns) !== -1) state.meetingTurns = turns;
+      var participants = storeGet(PARTICIPANTS_KEY);
+      if (PARTICIPANT_SETS[participants]) state.meetingParticipants = participants;
     } catch (error) {
       /* noop */
     }
     setTurns(state.meetingTurns);
+    setParticipants(state.meetingParticipants);
     setMeetingMode(false);
     setOfficeTarget("pickle");
   }

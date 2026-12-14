@@ -44,8 +44,9 @@ def item(
     turn_index: int = 1,
     max_turns: int = 1,
     status: str | None = None,
+    participants: list[str] | None = None,
 ) -> dict:
-    return {
+    entry = {
         "id": item_id,
         "message": message,
         "source": source,
@@ -60,6 +61,9 @@ def item(
         "max_turns": max_turns,
         "turns_left": max(0, max_turns - turn_index),
     }
+    if participants is not None:
+        entry["participants"] = participants
+    return entry
 
 
 def seed() -> None:
@@ -159,15 +163,17 @@ class Handler(SimpleHTTPRequestHandler):
             turns = int(body.get("meeting_turns") or 1)
             if turns >= 2:
                 topic = body.get("topic") or body.get("message", "")
+                parts = list(body.get("participants") or ["agent-room", "gemini"])
                 new = item(
                     f"meet{len(ITEMS)}",
                     f"[자동 회의 1/{turns}] 주제: {topic}",
-                    source="agent-room",
+                    source=parts[0],
                     created_at=f"2026-12-13T05:{20 + len(ITEMS):02d}:00.000Z",
                     meeting_id=f"mm{len(ITEMS)}",
                     topic=topic,
                     turn_index=1,
                     max_turns=turns,
+                    participants=parts,
                 )
             else:
                 new = item(
@@ -470,13 +476,31 @@ def main() -> int:
                 "마지막 중계 배지만 '전달 중' 상태다",
             )
 
-            print("[5] 자동 회의 토글 · 4/6/8턴 알약")
+            print("[5] 자동 회의 토글 · 4/6/8턴 알약 · 참가자 3자/2자")
             page.click("#mode-meeting")
             page.wait_for_timeout(150)
             check(page.locator("#turn-pills").is_visible(), "회의를 켜면 턴 알약이 보인다")
             check(
                 page.get_attribute('.turn-pill[data-turns="4"]', "class").find("is-active") >= 0,
                 "기본 선택은 4턴",
+            )
+            check(
+                page.locator("#participant-pills").is_visible(),
+                "회의를 켜면 참가자 구성 선택이 보인다",
+            )
+            check(
+                page.get_attribute('.participant-pill[data-participants="three"]', "class").find(
+                    "is-active"
+                )
+                >= 0,
+                "참가자 기본 선택은 3자(뮤즈·클로드·제미나이)",
+            )
+            check(
+                page.get_attribute('.participant-pill[data-participants="two"]', "class").find(
+                    "is-active"
+                )
+                < 0,
+                "2자 선택은 기본으로 꺼져 있다",
             )
             page.click('.turn-pill[data-turns="8"]')
             page.wait_for_timeout(120)
@@ -486,18 +510,19 @@ def main() -> int:
             )
             guidance = page.locator("#chat-guidance").inner_text()
             check(
-                "8턴 회의" in guidance and "메타 뮤즈부터 번갈아 8번" in guidance,
-                "안내 문구가 턴 수에 맞게 바뀐다",
+                "8턴 회의" in guidance
+                and "메타 뮤즈 → 클로드 코드 → 제미나이" in guidance,
+                f"3자 안내 문구가 턴 수·참가자에 맞게 바뀐다 ({guidance})",
             )
             check(
                 page.evaluate(
                     "document.querySelector('#chat-guidance').getBoundingClientRect().height <= 34"
                 ),
-                "8턴에서도 안내 문구가 두 줄을 넘지 않는다",
+                "8턴 3자에서도 안내 문구가 두 줄을 넘지 않는다",
             )
             check(
-                "8턴 회의 주제" in page.get_attribute("#chat-input", "placeholder"),
-                "placeholder도 턴 수에 맞게 바뀐다",
+                "8턴 3자 회의 주제" in page.get_attribute("#chat-input", "placeholder"),
+                "placeholder도 3자 회의로 바뀐다",
             )
             page.fill("#chat-input", "이번 주 체험단 자동화 점검")
             page.click("#chat-send")
@@ -505,8 +530,86 @@ def main() -> int:
             sent = [r for r in REQUESTS if r["path"] == "/api/muse-chat/send"][-1]
             check(sent["body"]["meeting_turns"] == 8, "고른 턴 수를 meeting_turns로 보낸다")
             check(
+                sent["body"].get("participants") == ["agent-room", "claude", "gemini"],
+                f"3자 회의는 participants 3명을 함께 보낸다 ({sent['body'].get('participants')})",
+            )
+            check(
                 "회의 1/8" in page.locator("#chat-feed").inner_text(),
                 "새 회의 메시지에 회의 1/8 배지가 붙는다",
+            )
+
+            print("[5b] 2자 회의 선택: 뮤즈·제미나이만 보낸다(클로드 없이도 회의 가능)")
+            page.click('.participant-pill[data-participants="two"]')
+            page.wait_for_timeout(150)
+            check(
+                page.evaluate("localStorage.getItem('aioffice.meetingParticipants')") == "two",
+                "고른 참가자 구성이 localStorage에 저장된다",
+            )
+            check(
+                page.get_attribute('.participant-pill[data-participants="two"]', "class").find(
+                    "is-active"
+                )
+                >= 0,
+                "2자를 누르면 선택된다",
+            )
+            guidance_two = page.locator("#chat-guidance").inner_text()
+            check(
+                "메타 뮤즈 ↔ 제미나이" in guidance_two and "클로드" not in guidance_two,
+                f"2자 안내 문구로 바뀐다 ({guidance_two})",
+            )
+            check(
+                "3자" not in page.get_attribute("#chat-input", "placeholder"),
+                "2자에서는 placeholder에 3자가 빠진다",
+            )
+            page.fill("#chat-input", "클로드 없이 둘만 토론")
+            page.click("#chat-send")
+            page.wait_for_timeout(500)
+            sent_two = [r for r in REQUESTS if r["path"] == "/api/muse-chat/send"][-1]
+            check(
+                sent_two["body"].get("participants") == ["agent-room", "gemini"],
+                f"2자 회의는 participants 2명만 보낸다 ({sent_two['body'].get('participants')})",
+            )
+            page.click('.participant-pill[data-participants="three"]')
+            page.wait_for_timeout(150)
+            check(
+                page.evaluate("localStorage.getItem('aioffice.meetingParticipants')") == "three",
+                "3자로 되돌리면 다시 저장된다",
+            )
+            check(
+                "메타 뮤즈 → 클로드 코드 → 제미나이" in page.locator("#chat-guidance").inner_text(),
+                "3자로 돌아오면 안내도 3자로 돌아온다",
+            )
+
+            print("[5c] 3자 회의에서 클로드 턴은 PC 클로드 코드를 기다린다")
+            last_meeting = [i for i in ITEMS if i.get("meeting_id")][-1]
+            last_meeting["status"] = "done"
+            last_meeting["reply"] = "뮤즈 1턴: 자동화 관점에서 정리합니다."
+            last_meeting["replied_at"] = "2026-12-13T05:45:00.000Z"
+            ITEMS.append(
+                item(
+                    "third2",
+                    "[자동 회의 2/8] 주제: 클로드 차례\n\n직전 답변 · 메타 뮤즈:\n"
+                    '"뮤즈 1턴: 자동화 관점에서 정리합니다."\n\n'
+                    "클로드 코드, 위 내용을 이어서 답해 주세요. (남은 턴 6)",
+                    source="claude",
+                    created_at="2026-12-13T05:46:00.000Z",
+                    meeting_id=last_meeting["meeting_id"],
+                    topic="클로드 차례",
+                    turn_index=2,
+                    max_turns=8,
+                    participants=["agent-room", "claude", "gemini"],
+                )
+            )
+            page.evaluate("window.AIOffice.refresh()")
+            page.wait_for_timeout(400)
+            third_text = page.locator("#chat-feed").inner_text()
+            check(
+                "🤝 회의 2/8 · 클로드 코드에게 전달 중" in third_text,
+                "3자 회의 2턴은 클로드 코드 차례로 표시된다",
+            )
+            check(
+                "PC 클로드 코드 답변을 기다려요" in third_text,
+                "클로드 턴은 PC 클로드 코드 대기로 안내한다",
             )
             page.screenshot(path=str(SHOTS / "mobile-chat-meeting.png"))
 
